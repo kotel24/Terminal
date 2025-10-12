@@ -22,6 +22,7 @@ class MainActivity : ComponentActivity() {
                         Log.d("MainActivity", "Initial")
                     }
                     is TerminalScreenState.Content -> {
+                        Log.d("MainActivity", "${current.barList}")
                         Terminal(bars = current.barList)
                     }
                 }
