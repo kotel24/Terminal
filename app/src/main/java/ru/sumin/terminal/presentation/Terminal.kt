@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.TransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +28,14 @@ fun Terminal(bars: List<Bar>) {
 
     var barWidth by remember { mutableStateOf(0f) }
 
+    val visibleBars by remember {
+        derivedStateOf {
+            val start = (scrolledBy / barWidth).roundToInt().coerceAtLeast(0)
+            val end = (start + visibleBarCount).coerceAtMost(bars.size)
+            bars.subList(start, end)
+        }
+    }
+
     val transformableState = TransformableState { zoomChange, panChange, _ ->
         visibleBarCount = (visibleBarCount / zoomChange)
             .roundToInt()
@@ -40,8 +49,8 @@ fun Terminal(bars: List<Bar>) {
             .background(color = Color.Black)
             .transformable(transformableState)
     ) {
-        val maxPrice = bars.maxOf { it.high }
-        val minPrice = bars.minOf { it.low }
+        val maxPrice = visibleBars.maxOf { it.high }
+        val minPrice = visibleBars.minOf { it.low }
         barWidth = size.width / visibleBarCount
         val pxPerPoint = size.height / (maxPrice-minPrice)
         translate (left = scrolledBy){
