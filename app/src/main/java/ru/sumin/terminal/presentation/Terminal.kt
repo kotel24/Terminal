@@ -26,7 +26,11 @@ fun Terminal(bars: List<Bar>) {
 
     var scrolledBy by remember { mutableStateOf(0f) }
 
-    var barWidth by remember { mutableStateOf(0f) }
+    var terminalWidth by remember {
+        mutableStateOf(0f)
+    }
+
+    val barWidth by remember { derivedStateOf { terminalWidth / visibleBarCount } }
 
     val visibleBars by remember {
         derivedStateOf {
@@ -49,9 +53,9 @@ fun Terminal(bars: List<Bar>) {
             .background(color = Color.Black)
             .transformable(transformableState)
     ) {
+        terminalWidth = size.width
         val maxPrice = visibleBars.maxOf { it.high }
         val minPrice = visibleBars.minOf { it.low }
-        barWidth = size.width / visibleBarCount
         val pxPerPoint = size.height / (maxPrice-minPrice)
         translate (left = scrolledBy){
             bars.forEachIndexed {index, bar ->
