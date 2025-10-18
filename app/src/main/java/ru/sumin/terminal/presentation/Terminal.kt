@@ -26,6 +26,7 @@ fun Terminal(bars: List<Bar>) {
     var scrolledBy by remember { mutableStateOf(0f) }
 
     var barWidth by remember { mutableStateOf(0f) }
+
     val transformableState = TransformableState { zoomChange, panChange, _ ->
         visibleBarCount = (visibleBarCount / zoomChange)
             .roundToInt()
