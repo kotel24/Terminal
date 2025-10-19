@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.TransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -16,8 +17,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.dp
 import ru.sumin.terminal.data.Bar
 import kotlin.math.roundToInt
 
@@ -38,6 +42,10 @@ fun Terminal(bars: List<Bar>) {
         modifier = Modifier
             .fillMaxSize()
             .background(color = Color.Black)
+            .padding(
+                top = 32.dp,
+                bottom = 32.dp
+            )
             .transformable(transformableState)
             .onSizeChanged{
                 terminalState = terminalState.copy(terminalWidth = it.width.toFloat())
@@ -58,11 +66,61 @@ fun Terminal(bars: List<Bar>) {
                 )
                 drawLine(
                     color = if (bar.open>bar.close) Color.Red else Color.Green,
-                    start = Offset(x = offsetX, y = size.height - ((minOf(bar.open, bar.close) - minPrice) * pxPerPoint)),
-                    end = Offset(x = offsetX, size.height - ((maxOf(bar.open, bar.close) - minPrice) * pxPerPoint)),
+                    start = Offset(x = offsetX, y = size.height - ((bar.open - minPrice) * pxPerPoint)),
+                    end = Offset(x = offsetX, size.height - ((bar.close - minPrice) * pxPerPoint)),
                     strokeWidth = terminalState.barWidth/2
                 )
             }
         }
+        bars.firstOrNull()?.let {
+            drawPrices(
+                min = minPrice,
+                pxPerPoint = pxPerPoint,
+                lastPrice = it.close
+            )
+        }
     }
+}
+
+private fun DrawScope.drawPrices(
+    min: Float,
+    pxPerPoint: Float,
+    lastPrice: Float
+){
+    //max
+    drawLine(
+        color = Color.White,
+        start = Offset(x = 0f, y = 0f),
+        end = Offset(x = size.width, y = 0f),
+        strokeWidth = 1f,
+        pathEffect = PathEffect.dashPathEffect(
+            intervals = floatArrayOf(
+                4.dp.toPx(), 4.dp.toPx()
+            )
+        )
+    )
+    //last price
+    drawLine(
+        color = Color.White,
+        start = Offset(x = 0f, y = size.height - (lastPrice - min) * pxPerPoint),
+        end = Offset(x = size.width, y = size.height - (lastPrice - min) * pxPerPoint),
+        strokeWidth = 1f,
+        pathEffect = PathEffect.dashPathEffect(
+            intervals = floatArrayOf(
+                4.dp.toPx(), 4.dp.toPx()
+            )
+        )
+    )
+    //min
+    drawLine(
+        color = Color.White,
+        start = Offset(x = 0f, y = size.height),
+        end = Offset(x = size.width, y = size.height),
+        strokeWidth = 1f,
+        pathEffect = PathEffect.dashPathEffect(
+            intervals = floatArrayOf(
+                4.dp.toPx(), 4.dp.toPx()
+            )
+        )
+    )
 }
