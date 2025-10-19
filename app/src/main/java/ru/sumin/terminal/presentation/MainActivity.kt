@@ -15,17 +15,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             TerminalTheme {
-                val viewModel: TerminalViewModel = viewModel()
-                val state = viewModel.state.collectAsState()
-                when(val current = state.value){
-                    is TerminalScreenState.Initial ->{
-                        Log.d("MainActivity", "Initial")
-                    }
-                    is TerminalScreenState.Content -> {
-                        Log.d("MainActivity", "${current.barList}")
-                        Terminal(bars = current.barList)
-                    }
-                }
+                Terminal()
             }
         }
     }
