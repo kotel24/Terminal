@@ -2,19 +2,15 @@ package ru.sumin.terminal.presentation
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.TransformableState
+import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -28,67 +24,103 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.sumin.terminal.data.Bar
-import kotlin.math.max
 import kotlin.math.roundToInt
 
 private const val MIN_VISIBLE_BARS_COUNT = 20
 @Composable
-fun Terminal(bars: List<Bar>) {
+fun Terminal(
+    modifier: Modifier = Modifier,
+    bars: List<Bar>
+) {
     var terminalState by rememberTerminalState(bars)
+    Chart(
+        modifier,
+        terminalState,
+    ) { terminalState = it}
+    bars.firstOrNull()?.let {
+        Prices(
+            modifier, terminalState.maxPrice, terminalState.minPrice, terminalState.pxPerPoint, it.close
+        )
+    }
+}
 
-    val transformableState = TransformableState { zoomChange, panChange, _ ->
+@Composable
+private fun Chart(
+    modifier: Modifier = Modifier,
+    terminalState: TerminalState,
+    onTerminalStateChanged: (TerminalState) -> Unit
+){
+    val transformableState = rememberTransformableState { zoomChange, panChange, _ ->
         val visibleBarCount = (terminalState.visibleBarCount / zoomChange)
             .roundToInt()
             .coerceAtLeast(MIN_VISIBLE_BARS_COUNT)
-            .coerceAtMost(bars.size)
-        val scrolledBy = (terminalState.scrolledBy + panChange.x).coerceIn(0f, bars.size * terminalState.barWidth - terminalState.terminalWidth)
-        terminalState = terminalState.copy(visibleBarCount = visibleBarCount, scrolledBy = scrolledBy)
+            .coerceAtMost(terminalState.barList.size)
+        val scrolledBy = (terminalState.scrolledBy + panChange.x).coerceIn(0f, terminalState.barList.size * terminalState.barWidth - terminalState.terminalWidth)
+        onTerminalStateChanged(
+            terminalState.copy(visibleBarCount = visibleBarCount, scrolledBy = scrolledBy)
+        )
     }
 
-    val textMeasurer = rememberTextMeasurer()
     Canvas(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .background(color = Color.Black)
+            .clipToBounds()
             .padding(
                 top = 32.dp,
                 bottom = 32.dp
             )
             .transformable(transformableState)
             .onSizeChanged{
-                terminalState = terminalState.copy(terminalWidth = it.width.toFloat())
+                onTerminalStateChanged(
+                    terminalState.copy(terminalWidth = it.width.toFloat(), terminalHeight = it.height.toFloat())
+                )
             }
     ) {
-
-        val maxPrice = terminalState.visibleBars.maxOf { it.high }
-        val minPrice = terminalState.visibleBars.minOf { it.low }
-        val pxPerPoint = size.height / (maxPrice-minPrice)
-        translate (left = terminalState.scrolledBy){
-            bars.forEachIndexed {index, bar ->
-                val offsetX = size.width - index*terminalState.barWidth
+        val minPrice = terminalState.minPrice
+        val pxPerPoint = terminalState.pxPerPoint
+        translate (left = terminalState.scrolledBy) {
+            terminalState.barList.forEachIndexed { index, bar ->
+                val offsetX = size.width - index * terminalState.barWidth
                 drawLine(
                     color = Color.White,
-                    start = Offset(x = offsetX, y = size.height - ((bar.low - minPrice) * pxPerPoint)),
+                    start = Offset(
+                        x = offsetX,
+                        y = size.height - ((bar.low - minPrice) * pxPerPoint)
+                    ),
                     end = Offset(x = offsetX, size.height - ((bar.high - minPrice) * pxPerPoint)),
                     strokeWidth = 1f
                 )
                 drawLine(
-                    color = if (bar.open>bar.close) Color.Red else Color.Green,
-                    start = Offset(x = offsetX, y = size.height - ((bar.open - minPrice) * pxPerPoint)),
+                    color = if (bar.open > bar.close) Color.Red else Color.Green,
+                    start = Offset(
+                        x = offsetX,
+                        y = size.height - ((bar.open - minPrice) * pxPerPoint)
+                    ),
                     end = Offset(x = offsetX, size.height - ((bar.close - minPrice) * pxPerPoint)),
-                    strokeWidth = terminalState.barWidth/2
+                    strokeWidth = terminalState.barWidth / 2
                 )
             }
         }
-        bars.firstOrNull()?.let {
-            drawPrices(
-                max = maxPrice,
-                min = minPrice,
-                pxPerPoint = pxPerPoint,
-                lastPrice = it.close,
-                textMeasurer = textMeasurer
-            )
-        }
+    }
+}
+
+@Composable
+private fun Prices(
+    modifier: Modifier = Modifier,
+    max: Float,
+    min: Float,
+    pxPerPoint: Float,
+    lastPrice: Float,
+){
+    val textMeasurer = rememberTextMeasurer()
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .padding( vertical = 32.dp)
+    ) {
+        drawPrices(max, min, pxPerPoint, lastPrice, textMeasurer)
     }
 }
 
@@ -154,6 +186,6 @@ private fun DrawScope.drawTextPrice(
     )
     drawText(
         textLayoutResult = textLayoutResult,
-        topLeft = Offset(x = size.width - textLayoutResult.size.width, y = offsetY)
+        topLeft = Offset(x = size.width - textLayoutResult.size.width - 4.dp.toPx(), y = offsetY)
     )
 }
