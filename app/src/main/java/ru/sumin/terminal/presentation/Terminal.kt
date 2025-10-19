@@ -21,8 +21,14 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import ru.sumin.terminal.data.Bar
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 private const val MIN_VISIBLE_BARS_COUNT = 20
@@ -38,6 +44,8 @@ fun Terminal(bars: List<Bar>) {
         val scrolledBy = (terminalState.scrolledBy + panChange.x).coerceIn(0f, bars.size * terminalState.barWidth - terminalState.terminalWidth)
         terminalState = terminalState.copy(visibleBarCount = visibleBarCount, scrolledBy = scrolledBy)
     }
+
+    val textMeasurer = rememberTextMeasurer()
     Canvas(
         modifier = Modifier
             .fillMaxSize()
@@ -74,18 +82,22 @@ fun Terminal(bars: List<Bar>) {
         }
         bars.firstOrNull()?.let {
             drawPrices(
+                max = maxPrice,
                 min = minPrice,
                 pxPerPoint = pxPerPoint,
-                lastPrice = it.close
+                lastPrice = it.close,
+                textMeasurer = textMeasurer
             )
         }
     }
 }
 
 private fun DrawScope.drawPrices(
+    max: Float,
     min: Float,
     pxPerPoint: Float,
-    lastPrice: Float
+    lastPrice: Float,
+    textMeasurer: TextMeasurer
 ){
     //max
     drawLine(
@@ -99,6 +111,7 @@ private fun DrawScope.drawPrices(
             )
         )
     )
+    drawTextPrice(textMeasurer, max, 0f)
     //last price
     drawLine(
         color = Color.White,
@@ -111,6 +124,7 @@ private fun DrawScope.drawPrices(
             )
         )
     )
+    drawTextPrice(textMeasurer, lastPrice, size.height - (lastPrice - min) * pxPerPoint)
     //min
     drawLine(
         color = Color.White,
@@ -122,5 +136,24 @@ private fun DrawScope.drawPrices(
                 4.dp.toPx(), 4.dp.toPx()
             )
         )
+    )
+    drawTextPrice(textMeasurer, max, size.height)
+}
+
+private fun DrawScope.drawTextPrice(
+    textMeasurer: TextMeasurer,
+    price: Float,
+    offsetY: Float
+){
+    val textLayoutResult = textMeasurer.measure(
+        text = price.toString(),
+        style = TextStyle(
+            color = Color.White,
+            fontSize = 12.sp
+        )
+    )
+    drawText(
+        textLayoutResult = textLayoutResult,
+        topLeft = Offset(x = size.width - textLayoutResult.size.width, y = offsetY)
     )
 }
