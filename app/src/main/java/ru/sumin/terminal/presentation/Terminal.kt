@@ -1,65 +1,334 @@
 package ru.sumin.terminal.presentation
 
+import java.util.Calendar
+import java.util.Locale
+import android.util.Log
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.TransformableState
+import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import ru.sumin.terminal.R
 import ru.sumin.terminal.data.Bar
 import kotlin.math.roundToInt
 
 private const val MIN_VISIBLE_BARS_COUNT = 20
 @Composable
-fun Terminal(bars: List<Bar>) {
-    var visibleBarCount by remember { mutableIntStateOf(100) }
+fun Terminal(
+    modifier: Modifier = Modifier,
+) {
+    val viewModel: TerminalViewModel = viewModel()
+    val state = viewModel.state.collectAsState()
+    when(val current = state.value){
+        is TerminalScreenState.Initial ->{
+            Log.d("MainActivity", "Initial")
+        }
+        is TerminalScreenState.Content -> {
+            val terminalState = rememberTerminalState(current.barList)
+            Chart(
+                modifier,
+                terminalState,
+                timeFrame = current.timeFrame,
+            ) { terminalState.value = it}
+            current.barList.firstOrNull()?.let {
+                Prices(
+                    modifier, terminalState, it.close
+                )
+            }
+            TimeFrames(selectedFrame = current.timeFrame, onTimeFrame = {viewModel.loadBarList(it)})
+        }
 
-    var scrolledBy by remember { mutableStateOf(0f) }
+        is TerminalScreenState.Loading -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black),
+                contentAlignment = Alignment.Center
+            ){
+                CircularProgressIndicator()
+            }
+        }
+    }
+}
+@Composable
+private fun TimeFrames(
+    selectedFrame: TimeFrame,
+    onTimeFrame: (TimeFrame) -> Unit
+){
+    Row (modifier = Modifier
+        .wrapContentSize()
+        .padding(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ){
+        TimeFrame.entries.forEach { timeFrame ->
+            val labelResId = when(timeFrame){
+                TimeFrame.MIN_5 -> R.string.timeframe_5_min
+                TimeFrame.MIN_15 -> R.string.timeframe_15_min
+                TimeFrame.MIN_30 -> R.string.timeframe_30_min
+                TimeFrame.HOUR_1 -> R.string.timeframe_1_hour
+            }
+            val isSelected = selectedFrame == timeFrame
+            AssistChip(
+                onClick = {onTimeFrame(timeFrame)},
+                label = { Text(text = stringResource(labelResId)) },
+                colors = AssistChipDefaults.assistChipColors(
+                    containerColor = if (isSelected) Color.White else Color.Black,
+                    labelColor = if (isSelected) Color.Black else Color.White
+                )
+            )
+        }
+    }
+}
 
-    var barWidth by remember { mutableStateOf(0f) }
+@Composable
+private fun Chart(
+    modifier: Modifier = Modifier,
+    terminalState: State<TerminalState>,
+    timeFrame: TimeFrame,
+    onTerminalStateChanged: (TerminalState) -> Unit,
 
-    val transformableState = TransformableState { zoomChange, panChange, _ ->
-        visibleBarCount = (visibleBarCount / zoomChange)
+){
+    val currentState = terminalState.value
+    val transformableState = rememberTransformableState { zoomChange, panChange, _ ->
+        val visibleBarCount = (currentState.visibleBarCount / zoomChange)
             .roundToInt()
             .coerceAtLeast(MIN_VISIBLE_BARS_COUNT)
-            .coerceAtMost(bars.size)
-        scrolledBy = (scrolledBy + panChange.x).coerceIn(0f, (bars.size - visibleBarCount) * barWidth)
+            .coerceAtMost(currentState.barList.size)
+        val scrolledBy = (currentState.scrolledBy + panChange.x).coerceIn(0f, currentState.barList.size * currentState.barWidth - currentState.terminalWidth)
+        onTerminalStateChanged(
+            currentState.copy(visibleBarCount = visibleBarCount, scrolledBy = scrolledBy)
+        )
     }
+
+    val textMeasurer = rememberTextMeasurer()
+
     Canvas(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .background(color = Color.Black)
+            .clipToBounds()
+            .padding(
+                top = 32.dp,
+                bottom = 32.dp
+            )
             .transformable(transformableState)
+            .onSizeChanged {
+                onTerminalStateChanged(
+                    currentState.copy(
+                        terminalWidth = it.width.toFloat(),
+                        terminalHeight = it.height.toFloat()
+                    )
+                )
+            }
     ) {
-        val maxPrice = bars.maxOf { it.high }
-        val minPrice = bars.minOf { it.low }
-        barWidth = size.width / visibleBarCount
-        val pxPerPoint = size.height / (maxPrice-minPrice)
-        translate (left = scrolledBy){
-            bars.forEachIndexed {index, bar ->
-                val offsetX = size.width - index*barWidth
+        val minPrice = currentState.minPrice
+        val pxPerPoint = currentState.pxPerPoint
+        translate (left = currentState.scrolledBy) {
+            currentState.barList.forEachIndexed { index, bar ->
+                val offsetX = size.width - index * currentState.barWidth
+                drawTimeDelimiter(
+                    bar = bar,
+                    nextBar = if (index < currentState.barList.size - 1) currentState.barList[index+1] else null,
+                    offsetX = offsetX,
+                    timeFrame = timeFrame,
+                    textMeasurer = textMeasurer
+                )
                 drawLine(
                     color = Color.White,
-                    start = Offset(x = offsetX, y = size.height - ((bar.low - minPrice) * pxPerPoint)),
+                    start = Offset(
+                        x = offsetX,
+                        y = size.height - ((bar.low - minPrice) * pxPerPoint)
+                    ),
                     end = Offset(x = offsetX, size.height - ((bar.high - minPrice) * pxPerPoint)),
                     strokeWidth = 1f
                 )
                 drawLine(
-                    color = if (bar.open>bar.close) Color.Red else Color.Green,
-                    start = Offset(x = offsetX, y = size.height - ((minOf(bar.open, bar.close) - minPrice) * pxPerPoint)),
-                    end = Offset(x = offsetX, size.height - ((maxOf(bar.open, bar.close) - minPrice) * pxPerPoint)),
-                    strokeWidth = barWidth/2
+                    color = if (bar.open > bar.close) Color.Red else Color.Green,
+                    start = Offset(
+                        x = offsetX,
+                        y = size.height - ((bar.open - minPrice) * pxPerPoint)
+                    ),
+                    end = Offset(x = offsetX, size.height - ((bar.close - minPrice) * pxPerPoint)),
+                    strokeWidth = currentState.barWidth / 2
                 )
             }
         }
     }
+}
+
+@Composable
+private fun Prices(
+    modifier: Modifier = Modifier,
+    terminalState: State<TerminalState>,
+    lastPrice: Float,
+){
+    val currentState = terminalState.value
+    val textMeasurer = rememberTextMeasurer()
+    val max: Float = currentState.maxPrice
+    val min: Float = currentState.minPrice
+    val pxPerPoint: Float = currentState.pxPerPoint
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .padding(vertical = 32.dp)
+    ) {
+        drawPrices(max, min, pxPerPoint, lastPrice, textMeasurer)
+    }
+}
+
+private fun DrawScope.drawPrices(
+    max: Float,
+    min: Float,
+    pxPerPoint: Float,
+    lastPrice: Float,
+    textMeasurer: TextMeasurer
+){
+    //max
+    drawLine(
+        color = Color.White,
+        start = Offset(x = 0f, y = 0f),
+        end = Offset(x = size.width, y = 0f),
+        strokeWidth = 1f,
+        pathEffect = PathEffect.dashPathEffect(
+            intervals = floatArrayOf(
+                4.dp.toPx(), 4.dp.toPx()
+            )
+        )
+    )
+    drawTextPrice(textMeasurer, max, 0f)
+    //last price
+    drawLine(
+        color = Color.White,
+        start = Offset(x = 0f, y = size.height - (lastPrice - min) * pxPerPoint),
+        end = Offset(x = size.width, y = size.height - (lastPrice - min) * pxPerPoint),
+        strokeWidth = 1f,
+        pathEffect = PathEffect.dashPathEffect(
+            intervals = floatArrayOf(
+                4.dp.toPx(), 4.dp.toPx()
+            )
+        )
+    )
+    drawTextPrice(textMeasurer, lastPrice, size.height - (lastPrice - min) * pxPerPoint)
+    //min
+    drawLine(
+        color = Color.White,
+        start = Offset(x = 0f, y = size.height),
+        end = Offset(x = size.width, y = size.height),
+        strokeWidth = 1f,
+        pathEffect = PathEffect.dashPathEffect(
+            intervals = floatArrayOf(
+                4.dp.toPx(), 4.dp.toPx()
+            )
+        )
+    )
+    drawTextPrice(textMeasurer, max, size.height)
+}
+
+private fun DrawScope.drawTimeDelimiter(
+    bar: Bar,
+    nextBar: Bar?,
+    offsetX: Float,
+    timeFrame: TimeFrame,
+    textMeasurer: TextMeasurer
+){
+    val calendar = bar.calendar
+
+    val minutes = calendar.get(Calendar.MINUTE)
+    val hours = calendar.get(Calendar.HOUR_OF_DAY)
+    val day = calendar.get(Calendar.DAY_OF_MONTH)
+    val nameOfMonth = calendar.getDisplayName(Calendar.MONTH, Calendar.SHORT, Locale.getDefault())
+
+    val shouldDrawDelimiter = when(timeFrame){
+        TimeFrame.MIN_5 -> {
+            minutes == 0
+        }
+        TimeFrame.MIN_15 -> {
+            hours%2==0 && minutes == 0
+        }
+        TimeFrame.MIN_30, TimeFrame.HOUR_1-> {
+            val nextBarDay = nextBar?.calendar?.get(Calendar.DAY_OF_MONTH)
+            nextBarDay!=day
+        }
+    }
+    if (!shouldDrawDelimiter) return
+
+    drawLine(
+        color = Color.White.copy(alpha = 0.7f),
+        start = Offset(x = offsetX, y = 0f),
+        end = Offset(x = offsetX, y = size.height),
+        strokeWidth = 1f,
+        pathEffect = PathEffect.dashPathEffect(
+            intervals = floatArrayOf(
+                4.dp.toPx(), 4.dp.toPx()
+            )
+        )
+    )
+    val text = when(timeFrame){
+        TimeFrame.MIN_5, TimeFrame.MIN_15 -> {
+            String.format("%02d:00", hours)
+        }
+        TimeFrame.MIN_30, TimeFrame.HOUR_1 -> {
+            String.format("%s %s", day, nameOfMonth)
+        }
+    }
+    val textLayoutResult = textMeasurer.measure(
+        text = text,
+        style = TextStyle(
+            color = Color.White,
+            fontSize = 12.sp
+        )
+    )
+    drawText(
+        textLayoutResult = textLayoutResult,
+        topLeft = Offset(x = offsetX - (textLayoutResult.size.width/2), y = size.height)
+    )
+}
+
+private fun DrawScope.drawTextPrice(
+    textMeasurer: TextMeasurer,
+    price: Float,
+    offsetY: Float
+){
+    val textLayoutResult = textMeasurer.measure(
+        text = price.toString(),
+        style = TextStyle(
+            color = Color.White,
+            fontSize = 12.sp
+        )
+    )
+    drawText(
+        textLayoutResult = textLayoutResult,
+        topLeft = Offset(x = size.width - textLayoutResult.size.width - 4.dp.toPx(), y = offsetY)
+    )
 }
